@@ -17,8 +17,8 @@ internal sealed class KeyCompactPart(KeyCountModel model) : IModuleCompactPart
 }
 
 // The collapsed-row reading is transient: the host creates this view when a key press opens the hold window and
-// removes it when the window closes. Every key pops the keycap again, shakes the reading and restarts the fade;
-// three quick keys in a row throw a handful of sparks out of the keycap.
+// removes it when the window closes. Normal typing pops and fades quietly. Keys pressed within FastGapMs chain into
+// a combo: 10 in a row add sharp sparks, 20 add lightning around the reading and a shake.
 internal sealed class KeyCompactView : Grid, IModuleView, IModuleCompactWidth, IModuleLayoutView
 {
     private const double ChipWidth = 42, ChipHeight = 22, DigitsWidth = 58, DigitsHeight = 24, Gap = 5;
@@ -114,7 +114,7 @@ internal sealed class KeyCompactView : Grid, IModuleView, IModuleCompactWidth, I
 
     private void SyncContent()
     {
-        var (latest, today, _, sequence, rapid) = _model.CompactState();
+        var (latest, today, _, sequence, streak) = _model.CompactState();
         string glyph = latest is null ? "—" : KeyNames.Display(latest);
         if (glyph != _shownGlyph)
         {
@@ -130,29 +130,20 @@ internal sealed class KeyCompactView : Grid, IModuleView, IModuleCompactWidth, I
         if (sequence != _lastSequence)
         {
             _lastSequence = sequence;
-            if (latest is not null)
-            {
-                Pop();
-                if (rapid) Sparks();
-            }
+            if (latest is null) return;
+            Pop();
+            if (streak >= KeyCountModel.SuperCombo) { Shake(); Lightning(); Sparks(); }
+            else if (streak >= KeyCountModel.FastCombo) Sparks();
         }
     }
 
-    // Jump out (scale up), shake the reading row, hold for a moment, then fade to nothing; the host removes the part right after.
+    // Quiet by default: the keycap jumps out, the digits roll on their own, then the whole reading fades.
     private void Pop()
     {
         if (!ModuleMotion.Enabled || !UI.AnimationsEnabled) return;
         _pop.ScaleX = _pop.ScaleY = .62;
         ModuleMotion.Animate(_pop, ScaleTransform.ScaleXProperty, 1, true, 190);
         ModuleMotion.Animate(_pop, ScaleTransform.ScaleYProperty, 1, true, 190);
-        double swing = 3 * _scale;
-        var shake = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromMilliseconds(220) };
-        shake.KeyFrames.Add(new EasingDoubleKeyFrame(-swing, KeyTime.FromPercent(0)));
-        shake.KeyFrames.Add(new EasingDoubleKeyFrame(swing, KeyTime.FromPercent(.22)));
-        shake.KeyFrames.Add(new EasingDoubleKeyFrame(-swing * .65, KeyTime.FromPercent(.45)));
-        shake.KeyFrames.Add(new EasingDoubleKeyFrame(swing * .65, KeyTime.FromPercent(.68)));
-        shake.KeyFrames.Add(new EasingDoubleKeyFrame(0, KeyTime.FromPercent(1)));
-        _shake.BeginAnimation(TranslateTransform.XProperty, shake);
         BeginAnimation(OpacityProperty, null);
         Opacity = 1;
         var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(KeyCountModel.CompactFadeMs))
@@ -162,55 +153,134 @@ internal sealed class KeyCompactView : Grid, IModuleView, IModuleCompactWidth, I
         BeginAnimation(OpacityProperty, fade);
     }
 
-    // Fast typing: a few glowing sparks fly up and outward from the keycap. They leave the reading's box
-    // (neither this view nor the host's part layer clips), then fade and remove themselves.
+    // Super combo only: the reading row rattles briefly.
+    private void Shake()
+    {
+        if (!ModuleMotion.Enabled || !UI.AnimationsEnabled) return;
+        double swing = 4 * _scale;
+        var shake = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromMilliseconds(240) };
+        shake.KeyFrames.Add(new EasingDoubleKeyFrame(-swing, KeyTime.FromPercent(0)));
+        shake.KeyFrames.Add(new EasingDoubleKeyFrame(swing, KeyTime.FromPercent(.22)));
+        shake.KeyFrames.Add(new EasingDoubleKeyFrame(-swing * .65, KeyTime.FromPercent(.45)));
+        shake.KeyFrames.Add(new EasingDoubleKeyFrame(swing * .65, KeyTime.FromPercent(.68)));
+        shake.KeyFrames.Add(new EasingDoubleKeyFrame(0, KeyTime.FromPercent(1)));
+        _shake.BeginAnimation(TranslateTransform.XProperty, shake);
+    }
+
+    // Fast combo: sharp tapered streaks shoot outward from the keycap instead of soft rising orbs.
     private void Sparks()
     {
         if (!ModuleMotion.Enabled || !UI.AnimationsEnabled) return;
-        Point origin;
-        try
-        {
-            origin = _chip.ActualWidth > 0
-                ? _chip.TranslatePoint(new Point(_chip.ActualWidth / 2, _chip.ActualHeight / 2), this)
-                : new Point(ChipWidth * _scale / 2, ChipHeight * _scale / 2);
-        }
-        catch (InvalidOperationException)
-        {
-            origin = new Point(ChipWidth * _scale / 2, ChipHeight * _scale / 2);
-        }
-        string[] colors = ["#FFE28A", "#FFC24A", "#FF9F1C", "#FFF3C4"];
-        int count = 7;
+        Point origin = ChipCenter();
+        int count = 9;
         for (int i = 0; i < count; i++)
         {
-            double size = (1.4 + _rnd.NextDouble() * 1.8) * _scale;
-            var spark = new Ellipse
+            double length = (5 + _rnd.NextDouble() * 7) * _scale;
+            double thickness = (1 + _rnd.NextDouble() * .9) * _scale;
+            var streak = new Polygon
             {
-                Width = size, Height = size, Fill = UI.Brush(colors[_rnd.Next(colors.Length)]),
-                IsHitTestVisible = false, RenderTransform = new TranslateTransform()
+                Points = new PointCollection { new(0, 0), new(length, -thickness / 2), new(length, thickness / 2) },
+                Fill = StreakBrush(), IsHitTestVisible = false
             };
-            double startX = origin.X + (_rnd.NextDouble() - .5) * ChipWidth * _scale * .8;
-            double startY = origin.Y + (_rnd.NextDouble() - .5) * ChipHeight * _scale * .7;
-            Canvas.SetLeft(spark, startX - size / 2);
-            Canvas.SetTop(spark, startY - size / 2);
-            _fx.Children.Add(spark);
-            double dx = (_rnd.NextDouble() - .5) * 48 * _scale;
-            double dy = (-10 - _rnd.NextDouble() * 26) * _scale;
-            var duration = TimeSpan.FromMilliseconds(340 + _rnd.Next(220));
+            double startX = origin.X + (_rnd.NextDouble() - .5) * ChipWidth * _scale * .7;
+            double startY = origin.Y + (_rnd.NextDouble() - .5) * ChipHeight * _scale * .6;
+            Canvas.SetLeft(streak, startX);
+            Canvas.SetTop(streak, startY);
+            double angle = _rnd.NextDouble() * Math.PI * 2;
+            streak.RenderTransform = new RotateTransform(angle * 180 / Math.PI);
+            _fx.Children.Add(streak);
+            double distance = (26 + _rnd.NextDouble() * 36) * _scale;
+            var slide = new TranslateTransform();
+            streak.RenderTransform = new TransformGroup { Children = { new RotateTransform(angle * 180 / Math.PI), slide } };
+            var duration = TimeSpan.FromMilliseconds(180 + _rnd.Next(120));
             var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
-            var transform = (TranslateTransform)spark.RenderTransform;
-            spark.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0, duration) { EasingFunction = ease });
-            transform.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0, dx, duration) { EasingFunction = ease });
-            transform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, dy, duration) { EasingFunction = ease });
-            _ = RemoveLater(spark, (int)duration.TotalMilliseconds + 80);
+            slide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0, Math.Cos(angle) * distance, duration) { EasingFunction = ease });
+            slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, Math.Sin(angle) * distance, duration) { EasingFunction = ease });
+            var fade = new DoubleAnimationUsingKeyFrames { Duration = duration };
+            fade.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromPercent(0)));
+            fade.KeyFrames.Add(new LinearDoubleKeyFrame(.9, KeyTime.FromPercent(.45)));
+            fade.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromPercent(1)));
+            streak.BeginAnimation(OpacityProperty, fade);
+            _ = RemoveLater(streak, (int)duration.TotalMilliseconds + 60);
         }
     }
 
-    private async Task RemoveLater(Ellipse spark, int delay)
+    private static Brush StreakBrush()
+    {
+        var brush = new LinearGradientBrush { StartPoint = new Point(0, .5), EndPoint = new Point(1, .5) };
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(0, 255, 200, 110), 0));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(210, 255, 190, 90), .55));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(255, 255, 246, 214), 1));
+        brush.Freeze();
+        return brush;
+    }
+
+    // Super combo: jagged electric arcs wrap around the reading.
+    private void Lightning()
+    {
+        if (!ModuleMotion.Enabled || !UI.AnimationsEnabled) return;
+        double width = ActualWidth > 0 ? ActualWidth : PreferredWidth.GetValueOrDefault();
+        double height = ActualHeight > 0 ? ActualHeight : PreferredHeight.GetValueOrDefault();
+        double cx = width / 2, cy = height / 2, rx = width / 2 + 4 * _scale, ry = height / 2 + 4 * _scale;
+        int bolts = 3;
+        for (int b = 0; b < bolts; b++)
+        {
+            double start = _rnd.NextDouble() * Math.PI * 2;
+            double span = .9 + _rnd.NextDouble() * .9;
+            int segments = 7 + _rnd.Next(3);
+            var points = new PointCollection();
+            for (int i = 0; i <= segments; i++)
+            {
+                double angle = start + span * i / segments;
+                double jitterX = i == 0 || i == segments ? 0 : (_rnd.NextDouble() - .5) * 7 * _scale;
+                double jitterY = i == 0 || i == segments ? 0 : (_rnd.NextDouble() - .5) * 7 * _scale;
+                points.Add(new Point(cx + Math.Cos(angle) * rx + jitterX, cy + Math.Sin(angle) * ry + jitterY));
+            }
+            var glow = new Polyline
+            {
+                Points = points, Stroke = UI.Brush("#66C8FF"), StrokeThickness = 3.6 * _scale,
+                StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+                IsHitTestVisible = false
+            };
+            var core = new Polyline
+            {
+                Points = points, Stroke = UI.Brush("#F2FBFF"), StrokeThickness = 1.1 * _scale,
+                StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+                IsHitTestVisible = false
+            };
+            _fx.Children.Add(glow);
+            _fx.Children.Add(core);
+            var duration = TimeSpan.FromMilliseconds(200 + _rnd.Next(90));
+            foreach (var line in new[] { glow, core })
+            {
+                var flicker = new DoubleAnimationUsingKeyFrames { Duration = duration };
+                flicker.KeyFrames.Add(new LinearDoubleKeyFrame(line == glow ? .55 : 1, KeyTime.FromPercent(0)));
+                flicker.KeyFrames.Add(new LinearDoubleKeyFrame(.2, KeyTime.FromPercent(.35)));
+                flicker.KeyFrames.Add(new LinearDoubleKeyFrame(line == glow ? .55 : 1, KeyTime.FromPercent(.55)));
+                flicker.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromPercent(1)));
+                line.BeginAnimation(OpacityProperty, flicker);
+            }
+            _ = RemoveLater(glow, (int)duration.TotalMilliseconds + 60);
+            _ = RemoveLater(core, (int)duration.TotalMilliseconds + 60);
+        }
+    }
+
+    private Point ChipCenter()
+    {
+        try
+        {
+            if (_chip.ActualWidth > 0) return _chip.TranslatePoint(new Point(_chip.ActualWidth / 2, _chip.ActualHeight / 2), this);
+        }
+        catch (InvalidOperationException) { }
+        return new Point(ChipWidth * _scale / 2, ChipHeight * _scale / 2);
+    }
+
+    private async Task RemoveLater(UIElement element, int delay)
     {
         try
         {
             await Task.Delay(delay);
-            if (!_disposed && !Dispatcher.HasShutdownStarted) _fx.Children.Remove(spark);
+            if (!_disposed && !Dispatcher.HasShutdownStarted) _fx.Children.Remove(element);
         }
         catch { /* the view or dispatcher is gone */ }
     }

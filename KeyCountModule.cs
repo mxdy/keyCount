@@ -45,8 +45,8 @@ internal sealed class KeyCountModel : IDisposable
 {
     // The compact reading is shown for a key press and then taken down again; these timings are shared with the view.
     internal const int CompactHoldMs = 1000, CompactFadeDelayMs = 540, CompactFadeMs = 400;
-    // Three keys in a row each within this gap count as a fast burst (the view adds sparks while it lasts).
-    internal const int FastGapMs = 200;
+    // Keys pressed within this gap chain into a combo: 10 fast presses add sparks, 20 add lightning and shake.
+    internal const int FastGapMs = 200, FastCombo = 10, SuperCombo = 20;
     private readonly IModuleContext _context;
     private readonly IModulePresentation _presentation;
     private readonly object _gate = new();
@@ -54,8 +54,8 @@ internal sealed class KeyCountModel : IDisposable
     private readonly KeyHook _hook;
     private string _day = Today();
     private long _allTime, _sequence, _activeUntil;
-    private long _lastPressTick, _lastGap = long.MaxValue;
-    private bool _rapid;
+    private long _lastPressTick;
+    private int _streak;
     private string? _latest;
     private bool _dirty, _disposed, _presented;
 
@@ -111,9 +111,8 @@ internal sealed class KeyCountModel : IDisposable
             if (_disposed) return;
             RollLocked();
             long now = Environment.TickCount64;
-            long gap = _lastPressTick == 0 ? long.MaxValue : now - _lastPressTick;
-            _rapid = _lastGap <= FastGapMs && gap <= FastGapMs;
-            _lastGap = gap; _lastPressTick = now;
+            _streak = _lastPressTick != 0 && now - _lastPressTick <= FastGapMs ? _streak + 1 : 1;
+            _lastPressTick = now;
             _counts.TryGetValue(name, out int count);
             _counts[name] = count + 1;
             _allTime++; _latest = name; _sequence++; _dirty = true;
@@ -167,13 +166,13 @@ internal sealed class KeyCountModel : IDisposable
         }
     }
 
-    internal (string? Latest, int Today, long AllTime, long Sequence, bool Rapid) CompactState()
+    internal (string? Latest, int Today, long AllTime, long Sequence, int Streak) CompactState()
     {
         lock (_gate)
         {
             int today = 0;
             foreach (int count in _counts.Values) today += count;
-            return (_latest, today, _allTime, _sequence, _rapid);
+            return (_latest, today, _allTime, _sequence, _streak);
         }
     }
 
@@ -205,7 +204,7 @@ internal sealed class KeyCountModel : IDisposable
         {
             if (_disposed) return;
             _counts.Clear(); _latest = null; _allTime = 0; _sequence++; _dirty = true;
-            _activeUntil = 0; _rapid = false; _lastPressTick = 0; _lastGap = long.MaxValue;
+            _activeUntil = 0; _streak = 0; _lastPressTick = 0;
             changed = TransitionLocked();
         }
         Raise();
