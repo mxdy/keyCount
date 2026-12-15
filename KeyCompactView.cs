@@ -187,7 +187,6 @@ internal sealed class KeyCompactView : Grid, IModuleView, IModuleCompactWidth, I
             Canvas.SetLeft(streak, startX);
             Canvas.SetTop(streak, startY);
             double angle = _rnd.NextDouble() * Math.PI * 2;
-            streak.RenderTransform = new RotateTransform(angle * 180 / Math.PI);
             _fx.Children.Add(streak);
             double distance = (26 + _rnd.NextDouble() * 36) * _scale;
             var slide = new TranslateTransform();
@@ -215,53 +214,107 @@ internal sealed class KeyCompactView : Grid, IModuleView, IModuleCompactWidth, I
         return brush;
     }
 
-    // Super combo: jagged electric arcs wrap around the reading.
+    // Super combo: irregular bolts cut clean through the reading from outside to outside, with side forks —
+    // chaotic like an aura's lightning, never a tidy ring around the outline.
     private void Lightning()
     {
         if (!ModuleMotion.Enabled || !UI.AnimationsEnabled) return;
         double width = ActualWidth > 0 ? ActualWidth : PreferredWidth.GetValueOrDefault();
         double height = ActualHeight > 0 ? ActualHeight : PreferredHeight.GetValueOrDefault();
-        double cx = width / 2, cy = height / 2, rx = width / 2 + 4 * _scale, ry = height / 2 + 4 * _scale;
-        int bolts = 3;
+        double padX = 12 * _scale, padY = 12 * _scale;
+        int bolts = 4 + _rnd.Next(2);
         for (int b = 0; b < bolts; b++)
         {
-            double start = _rnd.NextDouble() * Math.PI * 2;
-            double span = .9 + _rnd.NextDouble() * .9;
-            int segments = 7 + _rnd.Next(3);
-            var points = new PointCollection();
-            for (int i = 0; i <= segments; i++)
+            int side = _rnd.Next(4);
+            int endSide = (side + 2 + _rnd.Next(3) - 1 + 4) % 4;
+            Point from = EdgePoint(width, height, padX, padY, side);
+            Point to = EdgePoint(width, height, padX, padY, endSide);
+            // some bolts stop short of the far edge or stretch out past it
+            double stretch = .7 + _rnd.NextDouble() * .7;
+            Point mid = new((from.X + to.X) / 2, (from.Y + to.Y) / 2);
+            Point a = new(from.X + (from.X - mid.X) * (stretch - 1), from.Y + (from.Y - mid.Y) * (stretch - 1));
+            Point c = new(to.X + (to.X - mid.X) * (stretch - 1), to.Y + (to.Y - mid.Y) * (stretch - 1));
+            double length = Math.Sqrt((c.X - a.X) * (c.X - a.X) + (c.Y - a.Y) * (c.Y - a.Y));
+            if (length < 14 * _scale) continue;
+            int segments = Math.Clamp((int)(length / (5 * _scale)), 5, 12);
+            var points = Jagged(a, c, segments, (2.2 + _rnd.NextDouble() * 2.4) * _scale);
+            DrawBolt(points, 3.6, 1.15);
+            int forks = _rnd.Next(3);
+            for (int f = 0; f < forks; f++)
             {
-                double angle = start + span * i / segments;
-                double jitterX = i == 0 || i == segments ? 0 : (_rnd.NextDouble() - .5) * 7 * _scale;
-                double jitterY = i == 0 || i == segments ? 0 : (_rnd.NextDouble() - .5) * 7 * _scale;
-                points.Add(new Point(cx + Math.Cos(angle) * rx + jitterX, cy + Math.Sin(angle) * ry + jitterY));
+                int at = 1 + _rnd.Next(Math.Max(1, points.Count - 2));
+                Point root = points[at];
+                double mainAngle = Math.Atan2(c.Y - a.Y, c.X - a.X);
+                double forkAngle = mainAngle + (_rnd.NextDouble() < .5 ? -1 : 1) * (.45 + _rnd.NextDouble() * .75);
+                double forkLength = length * (.2 + _rnd.NextDouble() * .3);
+                Point tip = new(root.X + Math.Cos(forkAngle) * forkLength, root.Y + Math.Sin(forkAngle) * forkLength);
+                var forkPoints = Jagged(root, tip, 3 + _rnd.Next(2), 1.9 * _scale);
+                DrawBolt(forkPoints, 2.4, .8);
             }
-            var glow = new Polyline
-            {
-                Points = points, Stroke = UI.Brush("#66C8FF"), StrokeThickness = 3.6 * _scale,
-                StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
-                IsHitTestVisible = false
-            };
-            var core = new Polyline
-            {
-                Points = points, Stroke = UI.Brush("#F2FBFF"), StrokeThickness = 1.1 * _scale,
-                StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
-                IsHitTestVisible = false
-            };
-            _fx.Children.Add(glow);
-            _fx.Children.Add(core);
-            var duration = TimeSpan.FromMilliseconds(200 + _rnd.Next(90));
-            foreach (var line in new[] { glow, core })
-            {
-                var flicker = new DoubleAnimationUsingKeyFrames { Duration = duration };
-                flicker.KeyFrames.Add(new LinearDoubleKeyFrame(line == glow ? .55 : 1, KeyTime.FromPercent(0)));
-                flicker.KeyFrames.Add(new LinearDoubleKeyFrame(.2, KeyTime.FromPercent(.35)));
-                flicker.KeyFrames.Add(new LinearDoubleKeyFrame(line == glow ? .55 : 1, KeyTime.FromPercent(.55)));
-                flicker.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromPercent(1)));
-                line.BeginAnimation(OpacityProperty, flicker);
-            }
-            _ = RemoveLater(glow, (int)duration.TotalMilliseconds + 60);
-            _ = RemoveLater(core, (int)duration.TotalMilliseconds + 60);
+        }
+    }
+
+    private Point EdgePoint(double width, double height, double padX, double padY, int side)
+    {
+        double alongX = _rnd.NextDouble() * (width + padX * 2) - padX;
+        double alongY = _rnd.NextDouble() * (height + padY * 2) - padY;
+        return side switch
+        {
+            0 => new Point(alongX, -padY),
+            1 => new Point(width + padX, alongY),
+            2 => new Point(alongX, height + padY),
+            _ => new Point(-padX, alongY)
+        };
+    }
+
+    // Zigzag between the endpoints with alternating kinks on both sides of the straight line.
+    private List<Point> Jagged(Point from, Point to, int segments, double amplitude)
+    {
+        var points = new List<Point> { from };
+        double dx = to.X - from.X, dy = to.Y - from.Y;
+        double length = Math.Sqrt(dx * dx + dy * dy);
+        if (length < .01) return points;
+        double nx = -dy / length, ny = dx / length;
+        for (int i = 1; i < segments; i++)
+        {
+            double t = (double)i / segments;
+            double side = i % 2 == 0 ? 1 : -1;
+            double offset = side * amplitude * (.35 + _rnd.NextDouble() * .9);
+            points.Add(new Point(from.X + dx * t + nx * offset, from.Y + dy * t + ny * offset));
+        }
+        points.Add(to);
+        return points;
+    }
+
+    private void DrawBolt(List<Point> points, double glowThickness, double coreThickness)
+    {
+        var collection = new PointCollection(points);
+        var glow = new Polyline
+        {
+            Points = collection, Stroke = UI.Brush("#66C8FF"), StrokeThickness = glowThickness * _scale,
+            StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+            IsHitTestVisible = false
+        };
+        var core = new Polyline
+        {
+            Points = collection, Stroke = UI.Brush("#F2FBFF"), StrokeThickness = coreThickness * _scale,
+            StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+            IsHitTestVisible = false
+        };
+        _fx.Children.Add(glow);
+        _fx.Children.Add(core);
+        var duration = TimeSpan.FromMilliseconds(150 + _rnd.Next(110));
+        foreach (var line in new[] { glow, core })
+        {
+            double peak = line == glow ? .55 : 1;
+            var flicker = new DoubleAnimationUsingKeyFrames { Duration = duration };
+            flicker.KeyFrames.Add(new LinearDoubleKeyFrame(peak, KeyTime.FromPercent(0)));
+            flicker.KeyFrames.Add(new LinearDoubleKeyFrame(peak * .35, KeyTime.FromPercent(.32)));
+            flicker.KeyFrames.Add(new LinearDoubleKeyFrame(peak, KeyTime.FromPercent(.52)));
+            flicker.KeyFrames.Add(new LinearDoubleKeyFrame(peak * .25, KeyTime.FromPercent(.72)));
+            flicker.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromPercent(1)));
+            line.BeginAnimation(OpacityProperty, flicker);
+            _ = RemoveLater(line, (int)duration.TotalMilliseconds + 60);
         }
     }
 
