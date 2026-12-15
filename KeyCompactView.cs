@@ -177,9 +177,8 @@ internal sealed class KeyCompactView : Grid, IModuleView, IModuleCompactWidth, I
     private void Sparks()
     {
         if (!ModuleMotion.Enabled || !UI.AnimationsEnabled) return;
-        Point origin = DigitsCenter();
-        double digitsW = _countHost.ActualWidth > 0 ? _countHost.ActualWidth : DigitsWidth * _scale;
-        double digitsH = _countHost.ActualHeight > 0 ? _countHost.ActualHeight : DigitsHeight * _scale;
+        var spot = LastDigitSpot();
+        Point origin = spot.Center;
         int count = 9;
         for (int i = 0; i < count; i++)
         {
@@ -190,13 +189,13 @@ internal sealed class KeyCompactView : Grid, IModuleView, IModuleCompactWidth, I
                 Points = new PointCollection { new(0, 0), new(length, -thickness / 2), new(length, thickness / 2) },
                 Fill = StreakBrush(), IsHitTestVisible = false
             };
-            double startX = origin.X + (_rnd.NextDouble() - .5) * digitsW * .42;
-            double startY = origin.Y + (_rnd.NextDouble() - .5) * digitsH * .4;
+            double startX = origin.X + (_rnd.NextDouble() - .5) * spot.Width * .9;
+            double startY = origin.Y + (_rnd.NextDouble() - .5) * spot.Height * .8;
             Canvas.SetLeft(streak, startX);
             Canvas.SetTop(streak, startY);
             double angle = _rnd.NextDouble() * Math.PI * 2;
             _fx.Children.Add(streak);
-            double distance = (10 + _rnd.NextDouble() * 16) * _scale;
+            double distance = (8 + _rnd.NextDouble() * 14) * _scale;
             var slide = new TranslateTransform();
             streak.RenderTransform = new TransformGroup { Children = { new RotateTransform(angle * 180 / Math.PI), slide } };
             var duration = TimeSpan.FromMilliseconds(180 + _rnd.Next(120));
@@ -216,15 +215,14 @@ internal sealed class KeyCompactView : Grid, IModuleView, IModuleCompactWidth, I
     private void Smoke()
     {
         if (!ModuleMotion.Enabled || !UI.AnimationsEnabled) return;
-        Point origin = DigitsCenter();
-        double digitsW = _countHost.ActualWidth > 0 ? _countHost.ActualWidth : DigitsWidth * _scale;
-        double digitsH = _countHost.ActualHeight > 0 ? _countHost.ActualHeight : DigitsHeight * _scale;
+        var spot = LastDigitSpot();
+        Point origin = spot.Center;
         int puffs = 3;
         for (int i = 0; i < puffs; i++)
         {
             double size = (7 + _rnd.NextDouble() * 6) * _scale;
-            double startX = origin.X + (_rnd.NextDouble() - .5) * digitsW * .42;
-            double startY = origin.Y + (_rnd.NextDouble() - .5) * digitsH * .4;
+            double startX = origin.X + (_rnd.NextDouble() - .5) * spot.Width * 1.1;
+            double startY = origin.Y + (_rnd.NextDouble() - .5) * spot.Height;
             var scale = new ScaleTransform(.55, .55);
             var slide = new TranslateTransform();
             var puff = new Ellipse
@@ -384,16 +382,34 @@ internal sealed class KeyCompactView : Grid, IModuleView, IModuleCompactWidth, I
         }
     }
 
-    private Point DigitsCenter()
+    // Where the rightmost (ones-place) digit sits inside this view. The digits are drawn by RollingDigitsView inside
+    // a Viewbox fitted uniformly to the digits host, so the last digit's spot depends on the number of digits; the
+    // sparks and smoke are anchored here instead of the whole digits box.
+    private (Point Center, double Width, double Height) LastDigitSpot()
     {
+        double glyph = 20 * _scale;
+        double cellW = Math.Ceiling(glyph * .62), cellH = Math.Ceiling(glyph * 1.45);
+        string text = _count.Text;
+        int digits = Math.Clamp(text.Length, 1, 6);
+        double contentW = digits * cellW;
+        double hostW = _countHost.ActualWidth > 0 ? _countHost.ActualWidth : DigitsWidth * _scale;
+        double hostH = _countHost.ActualHeight > 0 ? _countHost.ActualHeight : DigitsHeight * _scale;
+        double fit = Math.Min(hostW / contentW, hostH / cellH);
+        double drawnW = contentW * fit, drawnH = cellH * fit, digitW = cellW * fit, digitH = cellH * fit;
+        Point origin;
         try
         {
-            if (_countHost.ActualWidth > 0) return _countHost.TranslatePoint(new Point(_countHost.ActualWidth / 2, _countHost.ActualHeight / 2), this);
+            origin = _countHost.ActualWidth > 0
+                ? _countHost.TranslatePoint(new Point(0, 0), this)
+                : _row.Orientation == Orientation.Vertical ? new Point(0, (ChipHeight + Gap) * _scale) : new Point((ChipWidth + Gap) * _scale, 0);
         }
-        catch (InvalidOperationException) { }
-        return _row.Orientation == Orientation.Vertical
-            ? new Point(DigitsWidth * _scale / 2, (ChipHeight + Gap + DigitsHeight / 2) * _scale)
-            : new Point((ChipWidth + Gap + DigitsWidth / 2) * _scale, DigitsHeight * _scale / 2);
+        catch (InvalidOperationException)
+        {
+            origin = _row.Orientation == Orientation.Vertical ? new Point(0, (ChipHeight + Gap) * _scale) : new Point((ChipWidth + Gap) * _scale, 0);
+        }
+        double cx = origin.X + (hostW - drawnW) / 2 + drawnW - digitW / 2;
+        double cy = origin.Y + (hostH - drawnH) / 2 + drawnH / 2;
+        return (new Point(cx, cy), digitW, digitH);
     }
 
     private async Task RemoveLater(UIElement element, int delay)
