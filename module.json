@@ -1,0 +1,15 @@
+{
+  "apiVersion": 1,
+  "apiMinor": 12,
+  "capabilities": ["ui.pages", "ui.compact-parts", "ui.widgets", "ui.settings", "ui.presentation", "storage.data"],
+  "permissions": [],
+  "id": "keycount",
+  "name": "按键统计 / Key Count",
+  "version": "1.0.0",
+  "description": "统计每个按键的敲击次数，在灵动岛收起行弹出最近按下的键，并在面板中查看今日与累计次数。",
+  "descriptionEn": "Counts every key press, pops the latest key in the collapsed island row, and shows per-key and total counts in a panel.",
+  "author": "tanji",
+  "assembly": "BrimDeck.KeyCount.dll",
+  "entryType": "BrimDeck.KeyCount.KeyCountModule",
+  "dependencies": []
+}

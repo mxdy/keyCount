@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>BrimDeck.KeyCount</AssemblyName>
+    <ModuleId>keycount</ModuleId>
+  </PropertyGroup>
+  <Import Project="$(BrimDeckSdk)/build/ModuleSdk.props" />
+  <ItemGroup><None Update="module.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+  <Import Project="$(BrimDeckSdk)/build/ModulePackage.targets" />
+</Project>
