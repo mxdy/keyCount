@@ -137,9 +137,9 @@ internal sealed class KeyCompactView : Grid, IModuleView, IModuleCompactWidth, I
                 Shake();
                 // Lightning only on every other super press: dense enough to crackle, sparse enough not to pile up.
                 if ((streak - KeyCountModel.SuperCombo) % 2 == 0) Lightning();
-                Sparks();
+                Smoke(); Sparks();
             }
-            else if (streak >= KeyCountModel.FastCombo) Sparks();
+            else if (streak >= KeyCountModel.FastCombo) { Smoke(); Sparks(); }
         }
     }
 
@@ -173,31 +173,30 @@ internal sealed class KeyCompactView : Grid, IModuleView, IModuleCompactWidth, I
         _shake.BeginAnimation(TranslateTransform.XProperty, shake);
     }
 
-    // Fast combo: sharp tapered streaks shoot outward from the keycap instead of soft rising orbs.
+    // Fast combo: sharp tapered streaks burst out of the rolling digits only, staying close to the numbers.
     private void Sparks()
     {
         if (!ModuleMotion.Enabled || !UI.AnimationsEnabled) return;
-        // Fast combo: sparks burst out of the rolling count digits, not the keycap.
         Point origin = DigitsCenter();
         double digitsW = _countHost.ActualWidth > 0 ? _countHost.ActualWidth : DigitsWidth * _scale;
         double digitsH = _countHost.ActualHeight > 0 ? _countHost.ActualHeight : DigitsHeight * _scale;
         int count = 9;
         for (int i = 0; i < count; i++)
         {
-            double length = (5 + _rnd.NextDouble() * 7) * _scale;
-            double thickness = (1 + _rnd.NextDouble() * .9) * _scale;
+            double length = (4 + _rnd.NextDouble() * 5) * _scale;
+            double thickness = (.9 + _rnd.NextDouble() * .8) * _scale;
             var streak = new Polygon
             {
                 Points = new PointCollection { new(0, 0), new(length, -thickness / 2), new(length, thickness / 2) },
                 Fill = StreakBrush(), IsHitTestVisible = false
             };
-            double startX = origin.X + (_rnd.NextDouble() - .5) * digitsW * .8;
-            double startY = origin.Y + (_rnd.NextDouble() - .5) * digitsH * .7;
+            double startX = origin.X + (_rnd.NextDouble() - .5) * digitsW * .42;
+            double startY = origin.Y + (_rnd.NextDouble() - .5) * digitsH * .4;
             Canvas.SetLeft(streak, startX);
             Canvas.SetTop(streak, startY);
             double angle = _rnd.NextDouble() * Math.PI * 2;
             _fx.Children.Add(streak);
-            double distance = (26 + _rnd.NextDouble() * 36) * _scale;
+            double distance = (10 + _rnd.NextDouble() * 16) * _scale;
             var slide = new TranslateTransform();
             streak.RenderTransform = new TransformGroup { Children = { new RotateTransform(angle * 180 / Math.PI), slide } };
             var duration = TimeSpan.FromMilliseconds(180 + _rnd.Next(120));
@@ -211,6 +210,57 @@ internal sealed class KeyCompactView : Grid, IModuleView, IModuleCompactWidth, I
             streak.BeginAnimation(OpacityProperty, fade);
             _ = RemoveLater(streak, (int)duration.TotalMilliseconds + 60);
         }
+    }
+
+    // A touch of smoke: soft translucent puffs that swell, drift up and fade away over the digits.
+    private void Smoke()
+    {
+        if (!ModuleMotion.Enabled || !UI.AnimationsEnabled) return;
+        Point origin = DigitsCenter();
+        double digitsW = _countHost.ActualWidth > 0 ? _countHost.ActualWidth : DigitsWidth * _scale;
+        double digitsH = _countHost.ActualHeight > 0 ? _countHost.ActualHeight : DigitsHeight * _scale;
+        int puffs = 3;
+        for (int i = 0; i < puffs; i++)
+        {
+            double size = (7 + _rnd.NextDouble() * 6) * _scale;
+            double startX = origin.X + (_rnd.NextDouble() - .5) * digitsW * .42;
+            double startY = origin.Y + (_rnd.NextDouble() - .5) * digitsH * .4;
+            var scale = new ScaleTransform(.55, .55);
+            var slide = new TranslateTransform();
+            var puff = new Ellipse
+            {
+                Width = size, Height = size, Fill = SmokeBrush(), IsHitTestVisible = false,
+                RenderTransformOrigin = new Point(.5, .5),
+                RenderTransform = new TransformGroup { Children = { scale, slide } }
+            };
+            Canvas.SetLeft(puff, startX - size / 2);
+            Canvas.SetTop(puff, startY - size / 2);
+            _fx.Children.Add(puff);
+            var duration = TimeSpan.FromMilliseconds(420 + _rnd.Next(220));
+            var delay = TimeSpan.FromMilliseconds(_rnd.Next(90));
+            var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(.55, 1.5, duration) { BeginTime = delay, EasingFunction = ease });
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(.55, 1.5, duration) { BeginTime = delay, EasingFunction = ease });
+            slide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0, (_rnd.NextDouble() - .5) * 14 * _scale, duration) { BeginTime = delay, EasingFunction = ease });
+            slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, (-5 - _rnd.NextDouble() * 9) * _scale, duration) { BeginTime = delay, EasingFunction = ease });
+            var fade = new DoubleAnimationUsingKeyFrames { Duration = duration + delay };
+            fade.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromPercent(0)));
+            fade.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromPercent(.16 + delay.TotalMilliseconds / 2 / duration.TotalMilliseconds)));
+            fade.KeyFrames.Add(new LinearDoubleKeyFrame(.7, KeyTime.FromPercent(.5)));
+            fade.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromPercent(1)));
+            puff.BeginAnimation(OpacityProperty, fade);
+            _ = RemoveLater(puff, (int)(duration + delay).TotalMilliseconds + 70);
+        }
+    }
+
+    private static Brush SmokeBrush()
+    {
+        var brush = new RadialGradientBrush();
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(70, 208, 214, 224), 0));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(42, 190, 198, 210), .55));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(0, 180, 188, 200), 1));
+        brush.Freeze();
+        return brush;
     }
 
     private static Brush StreakBrush()
