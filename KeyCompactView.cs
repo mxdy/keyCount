@@ -214,57 +214,64 @@ internal sealed class KeyCompactView : Grid, IModuleView, IModuleCompactWidth, I
         return brush;
     }
 
-    // Super combo: irregular bolts cut clean through the reading from outside to outside, with side forks —
-    // chaotic like an aura's lightning, never a tidy ring around the outline.
+    // Super combo: bolts land anywhere in a loose cloud of points around the reading, in random directions —
+    // short strikes over the keycap or digits, diagonals, a few reaching toward the row's edge. Everything stays
+    // inside the reading's own box with a margin, so the host's view clip never cuts the bolts into a rectangle:
+    // a screenful of them reads as a ragged electric cloud instead.
     private void Lightning()
     {
         if (!ModuleMotion.Enabled || !UI.AnimationsEnabled) return;
         double width = ActualWidth > 0 ? ActualWidth : PreferredWidth.GetValueOrDefault();
         double height = ActualHeight > 0 ? ActualHeight : PreferredHeight.GetValueOrDefault();
-        double padX = 12 * _scale, padY = 12 * _scale;
+        double cx = width / 2, cy = height / 2;
+        double rx = Math.Max(8 * _scale, width / 2 - 4.5 * _scale), ry = Math.Max(5 * _scale, height / 2 - 4.5 * _scale);
         int bolts = 4 + _rnd.Next(2);
         for (int b = 0; b < bolts; b++)
         {
-            int side = _rnd.Next(4);
-            int endSide = (side + 2 + _rnd.Next(3) - 1 + 4) % 4;
-            Point from = EdgePoint(width, height, padX, padY, side);
-            Point to = EdgePoint(width, height, padX, padY, endSide);
-            // some bolts stop short of the far edge or stretch out past it
-            double stretch = .7 + _rnd.NextDouble() * .7;
-            Point mid = new((from.X + to.X) / 2, (from.Y + to.Y) / 2);
-            Point a = new(from.X + (from.X - mid.X) * (stretch - 1), from.Y + (from.Y - mid.Y) * (stretch - 1));
-            Point c = new(to.X + (to.X - mid.X) * (stretch - 1), to.Y + (to.Y - mid.Y) * (stretch - 1));
-            double length = Math.Sqrt((c.X - a.X) * (c.X - a.X) + (c.Y - a.Y) * (c.Y - a.Y));
-            if (length < 14 * _scale) continue;
-            int segments = Math.Clamp((int)(length / (5 * _scale)), 5, 12);
-            var points = Jagged(a, c, segments, (2.2 + _rnd.NextDouble() * 2.4) * _scale);
-            DrawBolt(points, 3.6, 1.15);
+            Point from = default, to = default;
+            for (int attempt = 0; attempt < 6; attempt++)
+            {
+                from = CloudPoint(cx, cy, rx, ry, 1.0);
+                to = CloudPoint(cx, cy, rx, ry, 1.0);
+                double ddx = to.X - from.X, ddy = to.Y - from.Y;
+                if (ddx * ddx + ddy * ddy >= 64 * _scale * _scale) break;
+            }
+            double length = Math.Sqrt((to.X - from.X) * (to.X - from.X) + (to.Y - from.Y) * (to.Y - from.Y));
+            if (length < 7 * _scale) continue;
+            int segments = Math.Clamp((int)(length / (4.6 * _scale)), 4, 9);
+            var points = Jagged(from, to, segments, (1.6 + _rnd.NextDouble() * 1.8) * _scale);
+            Clamp(points, width, height);
+            DrawBolt(points, 2.9, 1.0);
             int forks = _rnd.Next(3);
             for (int f = 0; f < forks; f++)
             {
                 int at = 1 + _rnd.Next(Math.Max(1, points.Count - 2));
                 Point root = points[at];
-                double mainAngle = Math.Atan2(c.Y - a.Y, c.X - a.X);
+                double mainAngle = Math.Atan2(to.Y - from.Y, to.X - from.X);
                 double forkAngle = mainAngle + (_rnd.NextDouble() < .5 ? -1 : 1) * (.45 + _rnd.NextDouble() * .75);
                 double forkLength = length * (.2 + _rnd.NextDouble() * .3);
                 Point tip = new(root.X + Math.Cos(forkAngle) * forkLength, root.Y + Math.Sin(forkAngle) * forkLength);
-                var forkPoints = Jagged(root, tip, 3 + _rnd.Next(2), 1.9 * _scale);
-                DrawBolt(forkPoints, 2.4, .8);
+                var forkPoints = Jagged(root, tip, 3 + _rnd.Next(2), 1.5 * _scale);
+                Clamp(forkPoints, width, height);
+                DrawBolt(forkPoints, 2.0, .75);
             }
         }
     }
 
-    private Point EdgePoint(double width, double height, double padX, double padY, int side)
+    // A random point in the oval cloud around the reading.
+    private Point CloudPoint(double cx, double cy, double rx, double ry, double spread)
     {
-        double alongX = _rnd.NextDouble() * (width + padX * 2) - padX;
-        double alongY = _rnd.NextDouble() * (height + padY * 2) - padY;
-        return side switch
-        {
-            0 => new Point(alongX, -padY),
-            1 => new Point(width + padX, alongY),
-            2 => new Point(alongX, height + padY),
-            _ => new Point(-padX, alongY)
-        };
+        double angle = _rnd.NextDouble() * Math.PI * 2;
+        double reach = Math.Sqrt(_rnd.NextDouble()) * spread;
+        return new Point(cx + Math.Cos(angle) * rx * reach, cy + Math.Sin(angle) * ry * reach);
+    }
+
+    // Keep every vertex away from the view's rectangle so the host's ClipToBounds never slices a stroke flat.
+    private void Clamp(List<Point> points, double width, double height)
+    {
+        double inset = 2.4 * _scale;
+        for (int i = 0; i < points.Count; i++)
+            points[i] = new Point(Math.Clamp(points[i].X, inset, width - inset), Math.Clamp(points[i].Y, inset, height - inset));
     }
 
     // Zigzag between the endpoints with alternating kinks on both sides of the straight line.
