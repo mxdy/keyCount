@@ -132,7 +132,13 @@ internal sealed class KeyCompactView : Grid, IModuleView, IModuleCompactWidth, I
             _lastSequence = sequence;
             if (latest is null) return;
             Pop();
-            if (streak >= KeyCountModel.SuperCombo) { Shake(); Lightning(); Sparks(); }
+            if (streak >= KeyCountModel.SuperCombo)
+            {
+                Shake();
+                // Lightning only on every other super press: dense enough to crackle, sparse enough not to pile up.
+                if ((streak - KeyCountModel.SuperCombo) % 2 == 0) Lightning();
+                Sparks();
+            }
             else if (streak >= KeyCountModel.FastCombo) Sparks();
         }
     }
