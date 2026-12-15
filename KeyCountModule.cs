@@ -45,6 +45,8 @@ internal sealed class KeyCountModel : IDisposable
 {
     // The compact reading is shown for a key press and then taken down again; these timings are shared with the view.
     internal const int CompactHoldMs = 1000, CompactFadeDelayMs = 540, CompactFadeMs = 400;
+    // Three keys in a row each within this gap count as a fast burst (the view adds sparks while it lasts).
+    internal const int FastGapMs = 200;
     private readonly IModuleContext _context;
     private readonly IModulePresentation _presentation;
     private readonly object _gate = new();
@@ -52,6 +54,8 @@ internal sealed class KeyCountModel : IDisposable
     private readonly KeyHook _hook;
     private string _day = Today();
     private long _allTime, _sequence, _activeUntil;
+    private long _lastPressTick, _lastGap = long.MaxValue;
+    private bool _rapid;
     private string? _latest;
     private bool _dirty, _disposed, _presented;
 
@@ -106,10 +110,14 @@ internal sealed class KeyCountModel : IDisposable
         {
             if (_disposed) return;
             RollLocked();
+            long now = Environment.TickCount64;
+            long gap = _lastPressTick == 0 ? long.MaxValue : now - _lastPressTick;
+            _rapid = _lastGap <= FastGapMs && gap <= FastGapMs;
+            _lastGap = gap; _lastPressTick = now;
             _counts.TryGetValue(name, out int count);
             _counts[name] = count + 1;
             _allTime++; _latest = name; _sequence++; _dirty = true;
-            _activeUntil = Environment.TickCount64 + CompactHoldMs;
+            _activeUntil = now + CompactHoldMs;
             changed = TransitionLocked();
         }
         Raise();
@@ -159,13 +167,13 @@ internal sealed class KeyCountModel : IDisposable
         }
     }
 
-    internal (string? Latest, int Today, long AllTime, long Sequence) CompactState()
+    internal (string? Latest, int Today, long AllTime, long Sequence, bool Rapid) CompactState()
     {
         lock (_gate)
         {
             int today = 0;
             foreach (int count in _counts.Values) today += count;
-            return (_latest, today, _allTime, _sequence);
+            return (_latest, today, _allTime, _sequence, _rapid);
         }
     }
 
@@ -197,7 +205,7 @@ internal sealed class KeyCountModel : IDisposable
         {
             if (_disposed) return;
             _counts.Clear(); _latest = null; _allTime = 0; _sequence++; _dirty = true;
-            _activeUntil = 0;
+            _activeUntil = 0; _rapid = false; _lastPressTick = 0; _lastGap = long.MaxValue;
             changed = TransitionLocked();
         }
         Raise();
