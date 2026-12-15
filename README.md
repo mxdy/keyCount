@@ -6,6 +6,13 @@
 
 ![面板](screenshots/page-dark.png)
 
+## 需要的 BrimDeck 版本
+
+- **插件系统目前只在 BrimDeck 的 `feat/plugins` 分支**，尚未合入 main / release 正式分支。已验证的宿主构建为 commit `89d09184`（2026-12-11），其应用版本信息显示为 **1.4.0-alpha.2**（`ProductVersion: 1.4.0-alpha.2+89d091848711479092656e9882502a112471d47c`），提供的插件契约为 **1.12**。
+- 本仓库 `module.json` 声明 `apiVersion: 1, apiMinor: 12`，宿主契约 minor 低于 12 的构建会拒绝加载；插件只使用公开契约，不引用宿主内部程序集，所以不需要钉死宿主小版本。未来 `feat/plugins` 若提升契约或改动成员，需要重新构建并更新 `dist/keycount`。
+- **正式版 1.4.0 / 1.4.1 / 1.4.2 等 1.4.x（main / release 分支）没有插件管理入口，无法安装本插件**。等插件系统合入正式版后，只要正式版宿主的应用版本/插件契约不低于 1.12 且提供清单声明的能力（`ui.pages`、`ui.compact-parts`、`ui.widgets`、`ui.settings`、`ui.presentation`、`storage.data`）即可使用。
+- 宿主是 .NET 10（Windows Desktop）应用；自行构建 `feat/plugins` 宿主需要 .NET 10 SDK，加 `-p:SkipInputMethodNative=true` 可在没有 Visual Studio C++ 工具链的机器上跳过输入法原生适配。安装 `dist/keycount` 时宿主需已安装 .NET 10 Desktop 运行时。
+
 ## 功能
 
 - **收起行瞬时弹出**：按下任意键时，蓝底键帽（显示该键，如 `A`、`空格`、`退格`、`←`）和今日总次数一起从岛旁弹出——键帽 0.62→1 缩放弹出约 190 ms，数字用 `RollingDigitsView` 正常滚动，停留约 540 ms 后再用 400 ms 渐隐到透明；最后一次按键约 1 秒后部件整体撤下，岛宽自动缩回，不留空位。正常敲击只有这套安静的变化，不抖动、不出特效。动画遵循宿主「关闭动画」设置（关闭时无缩放/渐隐/特效，只显示约 1 秒）。
