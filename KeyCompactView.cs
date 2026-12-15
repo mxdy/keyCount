@@ -177,7 +177,10 @@ internal sealed class KeyCompactView : Grid, IModuleView, IModuleCompactWidth, I
     private void Sparks()
     {
         if (!ModuleMotion.Enabled || !UI.AnimationsEnabled) return;
-        Point origin = ChipCenter();
+        // Fast combo: sparks burst out of the rolling count digits, not the keycap.
+        Point origin = DigitsCenter();
+        double digitsW = _countHost.ActualWidth > 0 ? _countHost.ActualWidth : DigitsWidth * _scale;
+        double digitsH = _countHost.ActualHeight > 0 ? _countHost.ActualHeight : DigitsHeight * _scale;
         int count = 9;
         for (int i = 0; i < count; i++)
         {
@@ -188,8 +191,8 @@ internal sealed class KeyCompactView : Grid, IModuleView, IModuleCompactWidth, I
                 Points = new PointCollection { new(0, 0), new(length, -thickness / 2), new(length, thickness / 2) },
                 Fill = StreakBrush(), IsHitTestVisible = false
             };
-            double startX = origin.X + (_rnd.NextDouble() - .5) * ChipWidth * _scale * .7;
-            double startY = origin.Y + (_rnd.NextDouble() - .5) * ChipHeight * _scale * .6;
+            double startX = origin.X + (_rnd.NextDouble() - .5) * digitsW * .8;
+            double startY = origin.Y + (_rnd.NextDouble() - .5) * digitsH * .7;
             Canvas.SetLeft(streak, startX);
             Canvas.SetTop(streak, startY);
             double angle = _rnd.NextDouble() * Math.PI * 2;
@@ -331,14 +334,16 @@ internal sealed class KeyCompactView : Grid, IModuleView, IModuleCompactWidth, I
         }
     }
 
-    private Point ChipCenter()
+    private Point DigitsCenter()
     {
         try
         {
-            if (_chip.ActualWidth > 0) return _chip.TranslatePoint(new Point(_chip.ActualWidth / 2, _chip.ActualHeight / 2), this);
+            if (_countHost.ActualWidth > 0) return _countHost.TranslatePoint(new Point(_countHost.ActualWidth / 2, _countHost.ActualHeight / 2), this);
         }
         catch (InvalidOperationException) { }
-        return new Point(ChipWidth * _scale / 2, ChipHeight * _scale / 2);
+        return _row.Orientation == Orientation.Vertical
+            ? new Point(DigitsWidth * _scale / 2, (ChipHeight + Gap + DigitsHeight / 2) * _scale)
+            : new Point((ChipWidth + Gap + DigitsWidth / 2) * _scale, DigitsHeight * _scale / 2);
     }
 
     private async Task RemoveLater(UIElement element, int delay)
