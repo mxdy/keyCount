@@ -189,6 +189,22 @@ internal sealed class KeyCountModel : IDisposable
     internal void SetEnabled(bool enabled) => SaveOptions(Options with { Enabled = enabled });
     internal void SetCompact(bool compact) => SaveOptions(Options with { Compact = compact });
 
+    // Manual reset from the panel: clears today's per-key counts and the all-time total, then persists immediately.
+    internal void ResetAll()
+    {
+        bool changed;
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _counts.Clear(); _latest = null; _allTime = 0; _sequence++; _dirty = true;
+            _activeUntil = 0;
+            changed = TransitionLocked();
+        }
+        Raise();
+        Flush();
+        if (changed) InvalidatePresentation();
+    }
+
     private void SaveOptions(KeyOptions next)
     {
         if (next == Options) return;
